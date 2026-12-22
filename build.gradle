@@ -26,7 +26,7 @@ application {
 }
 
 javafx {
-    version = '17.0.2'
+    version = '21.0.13.1'
     modules = ['javafx.controls', 'javafx.graphics']
 }
 
@@ -60,7 +60,7 @@ def packageInput = tasks.register('packageInput', Sync) {
     into layout.buildDirectory.dir('package-input')
 }
 
-// Only the jars for this OS (such as javafx-base-17.0.2-win.jar) hold the modules. The plain ones are empty.
+// Only the jars for this OS (such as javafx-base-21.0.13.1-win.jar) hold the modules. The plain ones are empty.
 def packageModules = tasks.register('packageModules', Sync) {
     from configurations.runtimeClasspath.filter { isJavaFx(it) && it.name ==~ /.*-(win|mac|linux)(-aarch64)?\.jar/ }
     into layout.buildDirectory.dir('package-modules')
