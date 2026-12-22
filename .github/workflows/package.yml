@@ -1,0 +1,154 @@
+name: Package
+
+# Builds a runnable download on each OS, unpacks it, and checks that the game starts.
+# Pushing a tag such as v1.0.0 also publishes the downloads as a GitHub release.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, runner: windows-latest, ext: zip }
+          - { name: mac-apple-silicon, runner: macos-latest, ext: zip }
+          - { name: mac-intel, runner: macos-15-intel, ext: zip }
+          - { name: linux, runner: ubuntu-22.04, ext: tar.gz }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Check the tag matches appVersion
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match appVersion=$version in gradle.properties"
+            exit 1
+          fi
+
+      - name: Install Linux test tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libgtk-3-0
+
+      - name: Build the download
+        run: |
+          ./gradlew --no-daemon build appImage
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          file="$PWD/dist/Pacman-$version-${{ matrix.name }}.${{ matrix.ext }}"
+          mkdir dist
+          cd build/package
+          case "$RUNNER_OS" in
+            Windows) 7z a "$(cygpath -w "$file")" Pacman ;;
+            macOS) ditto -c -k --keepParent Pacman.app "$file" ;;  # keeps the app's signature intact
+            Linux) tar -czf "$file" Pacman ;;
+          esac
+          ls -l "$file"
+
+      - name: Unpack and start the game (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP"
+          cd /
+          xvfb-run -s '-screen 0 1280x800x24' bash -c '
+            "$RUNNER_TEMP/Pacman/bin/Pacman" > "$RUNNER_TEMP/game.log" 2>&1 & game=$!
+            sleep 15
+            import -window root "$RUNNER_TEMP/game.png"
+            # Copied before the kill, which can interrupt an image read and log a false error.
+            cp "$RUNNER_TEMP/game.log" "$RUNNER_TEMP/checked.log"
+            kill -0 $game && kill $game'
+          cat "$RUNNER_TEMP/checked.log"
+          if grep -iE 'could not load|failed to|exception' "$RUNNER_TEMP/checked.log"; then exit 1; fi
+
+      - name: Unpack and start the game (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k dist/*.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --verbose "$RUNNER_TEMP/unpacked/Pacman.app"
+          cd /
+          "$RUNNER_TEMP/unpacked/Pacman.app/Contents/MacOS/Pacman" > "$RUNNER_TEMP/game.log" 2>&1 & game=$!
+          sleep 15
+          screencapture -x "$RUNNER_TEMP/game.png" || true
+          # Copied before the kill, which can interrupt an image read and log a false error.
+          cp "$RUNNER_TEMP/game.log" "$RUNNER_TEMP/checked.log"
+          cat "$RUNNER_TEMP/checked.log"
+          kill -0 $game && kill $game
+          if grep -iE 'could not load|failed to|exception' "$RUNNER_TEMP/checked.log"; then exit 1; fi
+
+      - name: Unpack and start the game (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item dist/*.zip) "$env:RUNNER_TEMP\unpacked"
+          Set-Location C:\
+          Start-Process "$env:RUNNER_TEMP\unpacked\Pacman\Pacman.exe"
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$env:RUNNER_TEMP\game.png")
+          # After a crash the launcher stays open to show an error box, so look for the game's own window.
+          $titles = (Get-Process -Name Pacman -ErrorAction SilentlyContinue).MainWindowTitle | Where-Object { $_ }
+          Write-Host "Open windows: $titles"
+          if ($titles -notcontains 'Pac-Man') { throw 'The game window did not open' }
+          Stop-Process -Name Pacman -Force
+
+      # Uploaded as is, so the download isn't a zip inside a zip. The file name becomes the artifact name.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/*
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot-${{ matrix.name }}
+          path: ${{ runner.temp }}/game.png
+          if-no-files-found: ignore
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Pacman-*
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+      # Runs on pull requests too, so a problem shows up before release day.
+      - name: Check that all four downloads are here
+        run: |
+          ls -l dist
+          [ "$(find dist -type f \( -name '*.zip' -o -name '*.tar.gz' \) | wc -l)" = 4 ]
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+          fi
