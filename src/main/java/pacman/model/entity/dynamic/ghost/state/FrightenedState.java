@@ -17,12 +17,12 @@ public class FrightenedState implements GhostState {
     }
 
     @Override
-    public void handleFrightenedDone(Ghost ghost) {
-        ghost.setGhostState(new ScatterState());
+    public void handleFrightenedDone(Ghost ghost, GhostMode resumeMode) {
+        ghost.setGhostState(GhostState.forMode(resumeMode));
     }
 
     @Override
-    public void handleStateChange(Ghost ghost) {
+    public void handleStateChange(Ghost ghost, GhostMode nextMode) {
         //No mode changes while frightened
     }
 }

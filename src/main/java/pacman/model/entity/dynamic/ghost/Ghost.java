@@ -37,12 +37,14 @@ public interface Ghost extends DynamicEntity, PlayerPositionObserver {
 
     Vector2D getBlinkyPosition();
 
+    GhostMode getGhostMode();
+
     GhostType getGhostType();
 
     void handlePowerPelletEaten();
 
-    void handleFrightenedDone();
+    void handleFrightenedDone(GhostMode resumeMode);
 
-    void handleStateChange();
+    void handleStateChange(GhostMode nextMode);
 }
 

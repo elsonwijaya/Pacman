@@ -143,12 +143,19 @@ public class GameEngineImpl implements GameEngine {
                 this.currentLevel.removeObserver(observer);
             }
 
+            // lives carry over to the next level
+            maze.setNumLives(currentLevel.getNumLives());
+
             startLevel();
         }
     }
 
+    Level getCurrentLevel() {
+        return currentLevel;
+    }
+
     private void handleGameOver() {
-        if (gameState != GameState.PLAYER_WIN) {
+        if (gameState != GameState.GAME_OVER) {
             setGameState(GameState.GAME_OVER);
             currentLevel.handleGameEnd();
         }

@@ -2,10 +2,7 @@ package pacman.model.entity.dynamic.ghost;
 
 import javafx.scene.image.Image;
 import pacman.model.entity.Renderable;
-import pacman.model.entity.dynamic.ghost.state.ChaseState;
-import pacman.model.entity.dynamic.ghost.state.FrightenedState;
 import pacman.model.entity.dynamic.ghost.state.GhostState;
-import pacman.model.entity.dynamic.ghost.state.ScatterState;
 import pacman.model.entity.dynamic.ghost.strategy.ChaseStrategy;
 import pacman.model.entity.dynamic.physics.*;
 import pacman.model.level.Level;
@@ -63,13 +60,7 @@ public class GhostImpl implements Ghost {
 
         //StatePattern
         this.kinematicState.setSpeed(defaultSpeed);
-        switch (this.ghostMode) {
-            case CHASE -> this.currentState = new ChaseState();
-            case SCATTER -> this.currentState = new ScatterState();
-            case FRIGHTENED -> this.currentState = new FrightenedState();
-        };
-
-        this.currentState.enterState(this);
+        setGhostState(GhostState.forMode(this.ghostMode));
         this.targetLocation = getTargetLocation();
 
         //StrategyPattern
@@ -218,7 +209,7 @@ public class GhostImpl implements Ghost {
         if (level.isPlayer(renderable)) {
             if (ghostMode == GhostMode.FRIGHTENED) {
                 level.handleGhostEaten();
-                reset();
+                respawn(level.getGhostMode());
             } else {
                 level.handleLoseLife();
             }
@@ -268,30 +259,28 @@ public class GhostImpl implements Ghost {
 
     @Override
     public void reset() {
-        if (ghostMode == GhostMode.FRIGHTENED) {
-            // return ghost to starting position
-            this.kinematicState = new KinematicStateImpl.KinematicStateBuilder()
-                    .setPosition(startingPosition)
-                    .build();
-            this.boundingBox.setTopLeft(startingPosition);
-            this.ghostMode = GhostMode.SCATTER;
-            this.currentDirectionCount = minimumDirectionCount;
-            this.currentState = new ScatterState();
-            this.currentState.enterState(this);
-            //Start timer 1 second before moving again
-            isRespawning = true;
-            respawnTime = 0;
-        } else {
-            // return ghost to starting position
-            this.kinematicState = new KinematicStateImpl.KinematicStateBuilder()
-                    .setPosition(startingPosition)
-                    .build();
-            this.boundingBox.setTopLeft(startingPosition);
-            this.ghostMode = GhostMode.SCATTER;
-            this.currentDirectionCount = minimumDirectionCount;
-            this.currentState = new ScatterState();
-            this.currentState.enterState(this);
-        }
+        returnToStart(GhostMode.SCATTER);
+        this.isRespawning = false;
+        this.respawnTime = 0;
+    }
+
+    /**
+     * Sends an eaten ghost back to its starting position, where it waits before moving again
+     *
+     * @param mode mode the other ghosts return to once they stop being frightened
+     */
+    private void respawn(GhostMode mode) {
+        returnToStart(mode);
+        this.isRespawning = true;
+        this.respawnTime = 0;
+    }
+
+    private void returnToStart(GhostMode mode) {
+        this.kinematicState = new KinematicStateImpl.KinematicStateBuilder()
+                .setPosition(startingPosition)
+                .build();
+        this.boundingBox.setTopLeft(startingPosition);
+        setGhostState(GhostState.forMode(mode));
     }
 
     @Override
@@ -326,10 +315,15 @@ public class GhostImpl implements Ghost {
 
     @Override
     public Vector2D getBlinkyPosition() {
-        if (blinky == null) {
+        if (blinky != null) {
             return blinky.getPosition();
         }
         return new Vector2D(448,0);
+    }
+
+    @Override
+    public GhostMode getGhostMode() {
+        return ghostMode;
     }
 
     @Override
@@ -343,12 +337,12 @@ public class GhostImpl implements Ghost {
     }
 
     @Override
-    public void handleFrightenedDone() {
-        currentState.handleFrightenedDone(this);
+    public void handleFrightenedDone(GhostMode resumeMode) {
+        currentState.handleFrightenedDone(this, resumeMode);
     }
 
     @Override
-    public void handleStateChange() {
-        currentState.handleStateChange(this);
+    public void handleStateChange(GhostMode nextMode) {
+        currentState.handleStateChange(this, nextMode);
     }
 }

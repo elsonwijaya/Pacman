@@ -36,6 +36,8 @@ public class LevelImpl implements Level {
     private Controllable player;
     private List<Ghost> ghosts;
     private int tickCount;
+    private int modeTickCount;
+    private int frightenedTickCount;
     private Map<GhostMode, Integer> modeLengths;
     private int numLives;
     private int points;
@@ -118,22 +120,26 @@ public class LevelImpl implements Level {
             }
 
         } else {
-            if (isFrightened) {
-                if (tickCount >= modeLengths.get(GhostMode.FRIGHTENED) * FPS) {
-                    isFrightened = false;
-                    for (Ghost ghost : ghosts) {
-                        ghost.handleFrightenedDone();
-                    }
-                    tickCount = 0;
+            if (isFrightened && frightenedTickCount >= modeLengths.get(GhostMode.FRIGHTENED) * FPS) {
+                isFrightened = false;
+                for (Ghost ghost : ghosts) {
+                    ghost.handleFrightenedDone(currentGhostMode);
                 }
             }
-            else if (tickCount == modeLengths.get(currentGhostMode) * FPS) {
-                // update ghost mode using state pattern
-                for (Ghost ghost : this.ghosts) {
-                    ghost.handleStateChange();
+
+            if (isFrightened) {
+                // the scatter/chase timer is paused while ghosts are frightened
+                frightenedTickCount++;
+            } else {
+                if (modeTickCount >= modeLengths.get(currentGhostMode) * FPS) {
+                    // update ghost mode using state pattern
+                    currentGhostMode = GhostMode.getNextGhostMode(currentGhostMode);
+                    for (Ghost ghost : this.ghosts) {
+                        ghost.handleStateChange(currentGhostMode);
+                    }
+                    modeTickCount = 0;
                 }
-                currentGhostMode = GhostMode.getNextGhostMode(currentGhostMode);
-                tickCount = 0;
+                modeTickCount++;
             }
 
             if (tickCount % Pacman.PACMAN_IMAGE_SWAP_TICK_COUNT == 0) {
@@ -198,7 +204,7 @@ public class LevelImpl implements Level {
                 ghost.handlePowerPelletEaten();
             }
             isFrightened = true;
-            tickCount = 0;
+            frightenedTickCount = 0;
         }
     }
 
@@ -212,6 +218,11 @@ public class LevelImpl implements Level {
     }
 
     @Override
+    public GhostMode getGhostMode() {
+        return currentGhostMode;
+    }
+
+    @Override
     public void handleLoseLife() {
         if (gameState == GameState.IN_PROGRESS) {
             for (DynamicEntity dynamicEntity : getDynamicEntities()) {
@@ -220,6 +231,11 @@ public class LevelImpl implements Level {
             setNumLives(numLives - 1);
             setGameState(GameState.READY);
             tickCount = 0;
+
+            // ghosts restart in scatter mode, so the timers restart with them
+            currentGhostMode = GhostMode.SCATTER;
+            modeTickCount = 0;
+            isFrightened = false;
         }
     }
 

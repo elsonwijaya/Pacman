@@ -1,6 +1,7 @@
 package pacman.model.level;
 
 import pacman.model.entity.Renderable;
+import pacman.model.entity.dynamic.ghost.GhostMode;
 import pacman.model.entity.staticentity.collectable.Collectable;
 import pacman.model.level.observer.LevelStateSubject;
 
@@ -86,6 +87,13 @@ public interface Level extends LevelStateSubject {
     int getPoints();
 
     void handleGhostEaten();
+
+    /**
+     * Gets the mode that ghosts are in when they aren't frightened
+     *
+     * @return SCATTER or CHASE
+     */
+    GhostMode getGhostMode();
 
     /**
      * Instructs the level to handle the player losing a life.
