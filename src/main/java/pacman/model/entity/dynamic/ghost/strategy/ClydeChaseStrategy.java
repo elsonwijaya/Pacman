@@ -13,7 +13,7 @@ public class ClydeChaseStrategy implements ChaseStrategy {
 
         double distance = Vector2D.calculateEuclideanDistance(clydePosition, playerPosition);
 
-        if (distance < CHASE_LIMIT) {
+        if (distance > CHASE_LIMIT) {
             return playerPosition;
         } else {
             return ghost.getTargetCorner();

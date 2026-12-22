@@ -16,12 +16,12 @@ public class ScatterState implements GhostState {
     }
 
     @Override
-    public void handleFrightenedDone(Ghost ghost) {
+    public void handleFrightenedDone(Ghost ghost, GhostMode resumeMode) {
         //None
     }
 
     @Override
-    public void handleStateChange(Ghost ghost) {
-        ghost.setGhostState(new ChaseState());
+    public void handleStateChange(Ghost ghost, GhostMode nextMode) {
+        ghost.setGhostState(GhostState.forMode(nextMode));
     }
 }

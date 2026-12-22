@@ -1,0 +1,12 @@
+{
+  "map": "/test-map.txt",
+  "numLives": 3,
+  "levels": [
+    {"levelNo": 1, "pacmanSpeed": 3.0,
+     "ghostSpeed": {"chase": 1.5, "scatter": 1.5, "frightened": 1.0},
+     "modeLengths": {"chase": 2, "scatter": 4, "frightened": 3}},
+    {"levelNo": 2, "pacmanSpeed": 3.0,
+     "ghostSpeed": {"chase": 2.0, "scatter": 2.0, "frightened": 1.5},
+     "modeLengths": {"chase": 2, "scatter": 4, "frightened": 3}}
+  ]
+}

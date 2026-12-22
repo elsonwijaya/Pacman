@@ -2,20 +2,21 @@ plugins {
     id 'java'
     id 'application'
     id 'org.openjfx.javafxplugin' version '0.0.13'
-    id 'org.beryx.jlink' version '2.26.0'
 }
 
 group = 'pacman'
-version = '1.0-SNAPSHOT'
+version = appVersion // set in gradle.properties
 
 repositories {
     mavenCentral()
 }
 
-sourceCompatibility = '17'
-targetCompatibility = '17'
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
 
-tasks.withType(JavaCompile) {
+tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
@@ -25,7 +26,7 @@ application {
 }
 
 javafx {
-    version = '17.0.2'
+    version = '21.0.13.1'
     modules = ['javafx.controls', 'javafx.graphics']
 }
 
@@ -33,57 +34,69 @@ dependencies {
     implementation('com.googlecode.json-simple:json-simple:1.1.1') {
         exclude group: 'junit', module: 'junit'
     }
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-processResources {
-    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+test {
+    useJUnitPlatform()
 }
 
-jlink {
-    options = ['--strip-debug', '--compress', '2', '--no-header-files', '--no-man-pages']
-    launcher {
-        name = 'Pacman'
-        noConsole = true
-        jvmArgs = [
-                '--add-opens', 'java.base/java.lang=ALL-UNNAMED',
-                '--add-opens', 'java.base/java.io=ALL-UNNAMED',
-                '-Djavafx.animation.fullspeed=true',
-                '-Dfile.encoding=UTF-8'
-        ]
-    }
+// ---- Packaging ----
+// jpackage runs jlink itself: --add-modules picks what goes in the bundled Java, --jlink-options trims it.
+// It can only build for the OS it runs on. .github/workflows/package.yml covers Windows, macOS and Linux.
 
-    forceMerge('json-simple')
-    addOptions('--verbose')
+def os = org.gradle.internal.os.OperatingSystem.current()
 
-    jpackage {
-        appVersion = '1.0.0'
-        outputDir = "installers"
-        imageName = "Pacman"
-        skipInstaller = false
+// JavaFX is linked into the bundled Java. Everything else goes on the classpath, since jlink rejects
+// json-simple for not being a real module.
+def isJavaFx = { File file -> file.name.startsWith('javafx-') }
 
-        installerName = 'Pacman'
-        installerType = 'exe'
-
-        resourceDir = file("src/main/resources")
-
-        installerOptions = [
-                '--win-menu',
-                '--win-dir-chooser',
-                '--win-shortcut',
-                '--win-per-user-install',
-                '--win-menu-group', 'Pacman',
-                '--description', 'Pacman Game',
-                '--verbose'
-        ]
-    }
+def packageInput = tasks.register('packageInput', Sync) {
+    from jar
+    from configurations.runtimeClasspath.filter { !isJavaFx(it) }
+    into layout.buildDirectory.dir('package-input')
 }
 
-tasks.named('jpackage').configure {
-    doFirst {
-        copy {
-            from 'src/main/resources'
-            into 'build/jpackage/Pacman/app'
-            include '**/*'
-        }
-    }
+// Only the jars for this OS (such as javafx-base-21.0.13.1-win.jar) hold the modules. The plain ones are empty.
+def packageModules = tasks.register('packageModules', Sync) {
+    from configurations.runtimeClasspath.filter { isJavaFx(it) && it.name ==~ /.*-(win|mac|linux)(-aarch64)?\.jar/ }
+    into layout.buildDirectory.dir('package-modules')
+}
+
+tasks.register('appImage', Exec) {
+    group = 'distribution'
+    description = 'Builds a runnable Pacman folder with its own Java.'
+    dependsOn packageInput, packageModules
+
+    def input = layout.buildDirectory.dir('package-input').get().asFile
+    def modules = layout.buildDirectory.dir('package-modules').get().asFile
+    def output = layout.buildDirectory.dir('package').get().asFile
+    inputs.dir input
+    inputs.dir modules
+    inputs.property 'version', project.version.toString()
+    outputs.dir output
+
+    def javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath
+    def tool = javaHome.file(os.windows ? 'bin/jpackage.exe' : 'bin/jpackage').asFile
+    def macArgs = os.macOsX ? ['--mac-package-identifier', 'io.github.elsonwijaya.pacman'] : []
+
+    // jpackage refuses to overwrite an existing app folder.
+    doFirst { output.deleteDir() }
+    commandLine([
+        tool, '--type', 'app-image',
+        '--name', 'Pacman',
+        '--app-version', project.version,
+        '--vendor', 'Elson Wijaya',
+        '--description', 'Pac-Man game',
+        '--input', input,
+        '--dest', output,
+        '--main-jar', jar.archiveFileName.get(),
+        '--main-class', application.mainClass.get(),
+        '--module-path', modules,
+        '--add-modules', 'javafx.controls',
+        '--jlink-options', '--strip-debug --no-header-files --no-man-pages --compress=zip-6',
+    ] + macArgs)
 }
